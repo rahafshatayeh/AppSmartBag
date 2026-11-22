@@ -51,16 +51,16 @@ export default function DashboardScreen({ navigation }) {
   const over = wi?.over === true || (kg != null && limit != null && kg > limit);
   const diff = over && kg != null && limit != null ? Math.max(0, kg - limit) : 0;
   const weightProgress = kg != null && limit != null ? Math.min(1, kg / limit) : null;
-  const weightNote = over ? t('overBy', { diff: diff.toFixed(2), limit }) : (limit != null ? t('weightLimitIs', { limit }) : '');
+  const weightNote = over ? `+${diff.toFixed(2)} ${isRTL ? '\u0643\u063a\u0645' : 'kg'}` : (limit != null ? t('weightLimitIs', { limit }) : '');
 
   return <ScrollView style={s.screen} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}>
     <View style={[s.greetingRow, !isRTL && s.rowLtr]}>
       <View style={s.avatar}><Ionicons name="person" size={20} color={colors.primary} /></View>
       <View style={[s.greeting, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}><Text style={s.eyebrow}>{t('bagControl')}</Text><Text style={s.hello}>{t('greeting', { name: user?.name || '' })}</Text></View>
     </View>
-    <Pressable style={[s.faceSetupCard, !isRTL && s.rowLtr]} onPress={() => navigation.navigate('FaceSetup')}>
-      <View style={s.faceSetupIcon}><Ionicons name="scan" size={22} color={colors.primary} /></View>
-      <View style={[s.faceSetupCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}><Text style={[s.faceSetupTitle, align]}>{t('followSetupEntry')}</Text><Text style={[s.faceSetupHint, align]}>{t('followSetupEntryHint')}</Text></View>
+    <Pressable style={[s.faceSetupCard, !isRTL && s.rowLtr]} onPress={() => navigation.navigate('FollowMe')}>
+      <View style={s.faceSetupIcon}><Ionicons name="walk" size={22} color={colors.primary} /></View>
+      <View style={[s.faceSetupCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}><Text style={[s.faceSetupTitle, align]}>Follow Me</Text><Text style={[s.faceSetupHint, align]}>{status?.motor?.enabled ? (isRTL ? 'التتبع شغّال الآن' : 'Following is on') : (isRTL ? 'شغّل التتبع وسجّل التعرّف عليك' : 'Start following and set up recognition')}</Text></View>
       <Ionicons name={isRTL ? 'chevron-back' : 'chevron-forward'} size={18} color={colors.muted} />
     </Pressable>
     <View style={[s.statusCard, known && (locked ? s.lockedCard : s.unlockedCard)]}>

@@ -18,7 +18,7 @@ import WeightScreen from '../screens/WeightScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
-const icons = { Dashboard: 'home', Weight: 'barbell', Packing: 'bag-handle', Log: 'time', Profile: 'person-circle', Settings: 'settings' };
+const icons = { Dashboard: 'home', FollowMe: 'walk', Weight: 'barbell', Packing: 'bag-handle', Log: 'time', Settings: 'settings' };
 
 function MainTabs() {
   const { t, language } = useLanguage();
@@ -33,10 +33,10 @@ function MainTabs() {
     tabBarIcon: ({ color, size }) => <Ionicons name={icons[route.name]} size={size} color={color} />,
   })}>
     <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ title: t('dashboard') }} />
+    <Tab.Screen name="FollowMe" component={FaceSetupScreen} options={{ title: t('followMe') }} />
     <Tab.Screen name="Weight" component={WeightScreen} options={{ title: language === 'ar' ? 'الوزن' : 'Weight' }} />
     <Tab.Screen name="Packing" component={PackingListScreen} options={{ title: t('packing') }} />
     <Tab.Screen name="Log" component={LogScreen} options={{ title: t('log') }} />
-    <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: t('profile') }} />
     <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: t('settings') }} />
   </Tab.Navigator>;
 }
@@ -49,9 +49,10 @@ function AuthStack() {
 }
 
 function MainStack() {
+  const { t } = useLanguage();
   return <Stack.Navigator screenOptions={{ headerShown: false }}>
     <Stack.Screen name="MainTabs" component={MainTabs} />
-    <Stack.Screen name="FaceSetup" component={FaceSetupScreen} />
+    <Stack.Screen name="Profile" component={ProfileScreen} options={{ headerShown: true, title: t('profile'), headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.text, headerTitleStyle: { fontWeight: '800' } }} />
   </Stack.Navigator>;
 }
 

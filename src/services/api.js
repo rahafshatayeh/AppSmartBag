@@ -30,7 +30,8 @@ async function request(path, method = 'GET') {
 }
 export const getStatus = () => request('/info');
 export const getFollowInfo = () => request('/info');
-export const startFaceRegistration = () => request('/register');
+// g = ولد/بنت عشان شاشة الشنطة (Nextion) تعرض نفس الشخصية
+export const startFaceRegistration = (gender) => request(`/register?g=${gender === 'female' ? 'f' : 'm'}`);
 export async function getFollowThumbSource(index, version) {
   const { ip, token } = await getConfig();
   const host = String(ip || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');

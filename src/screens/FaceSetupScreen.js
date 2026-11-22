@@ -25,12 +25,12 @@ const avatarImages = {
   },
 };
 
-function FaceAvatar({ pose, gender }) {
+function FaceAvatar({ pose, gender, compact }) {
   const direction = pose === 'front' ? 'scan-outline' : pose === 'back' ? 'person-outline' : pose === 'right' ? 'arrow-forward' : 'arrow-back';
-  return <View style={a.stage}>
-    <View style={a.glow} />
-    <Image source={avatarImages[gender][pose]} resizeMode="contain" style={a.character} />
-    <View style={a.direction}><Ionicons name={direction} size={17} color={colors.primary} /></View>
+  return <View style={compact ? a.stageCompact : a.stage}>
+    <View style={compact ? a.glowCompact : a.glow} />
+    <Image source={avatarImages[gender][pose]} resizeMode="contain" style={compact ? a.characterCompact : a.character} />
+    <View style={[a.direction, compact && a.directionCompact]}><Ionicons name={direction} size={compact ? 14 : 17} color={colors.primary} /></View>
   </View>;
 }
 
@@ -117,7 +117,7 @@ export default function FaceSetupScreen({ navigation }) {
     setCameraLoading(true);
     setConnectionError(false);
     try {
-      await startFaceRegistration();
+      await startFaceRegistration(user?.gender);
       setBagInfo(null);
       setCapturedImages({});
       lastThumbVersion.current = null;
@@ -132,61 +132,106 @@ export default function FaceSetupScreen({ navigation }) {
     }
   };
 
+  const gender = user?.gender === 'female' ? 'female' : 'male';
+  const registered = Boolean(bagInfo?.registered) || done;
+  const chip = streamStarted && !done
+    ? { text: t('fmRegistering', { done: captured, total }), bg: colors.softGold, fg: '#916318', icon: 'sync' }
+    : registered
+      ? { text: t('fmRegistered'), bg: colors.softGreen, fg: colors.success, icon: 'checkmark-circle' }
+      : { text: t('fmNotRegistered'), bg: colors.bg, fg: colors.muted, icon: 'ellipse-outline' };
+  const row = { flexDirection: isRTL ? 'row-reverse' : 'row' };
+
+  const progressRow = <View style={[s.stepRow, row]}>{poses.map((item, index) => {
+    const isDone = index < captured;
+    const isCurrent = !done && index === step;
+    const photo = capturedImages[item];
+    return <View key={item} style={s.stepItem}><View style={[s.stepThumb, isCurrent && s.stepCurrent, isDone && s.stepDone]}>{photo ? <Image source={photo} resizeMode="cover" style={s.stepPhoto} /> : isDone ? <Ionicons name="checkmark" size={17} color={colors.success} /> : <Text style={[s.stepNumber, isCurrent && s.stepNumberCurrent]}>{index + 1}</Text>}</View><Text style={[s.stepLabel, isCurrent && s.stepLabelCurrent]}>{t(`pose_${item}`)}</Text></View>;
+  })}</View>;
+
   return <ScrollView style={s.screen} contentContainerStyle={s.content}>
-    <Pressable onPress={() => navigation.goBack()} style={[s.back, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]} accessibilityRole="button" accessibilityLabel={t('back')}>
-      <Ionicons name={isRTL ? 'arrow-forward' : 'arrow-back'} size={22} color={colors.text} />
-    </Pressable>
-    <Text style={[s.title, align]}>{t('faceSetupTitle')}</Text>
-    <Text style={[s.subtitle, align]}>{t('followSetupHint')}</Text>
+    {/* 1) العنوان الفرعي + حالة التسجيل */}
+    <View style={[s.headRow, row]}>
+      <Text style={[s.subtitle, align]}>{t('fmSubtitle')}</Text>
+      <View style={[s.chip, row, { backgroundColor: chip.bg }]}><Ionicons name={chip.icon} size={14} color={chip.fg} /><Text style={[s.chipText, { color: chip.fg }]}>{chip.text}</Text></View>
+    </View>
 
-    <View style={s.modePill}><View style={s.modeDot} /><Text style={s.modeText}>{t('followBagCamera')}</Text></View>
-    <LiveCamera height={245} style={{ marginBottom: 18 }} />
-
-    {streamStarted ? <>
-      {!done && <View style={[s.statusNote, s.statusNoteTop, bagInfo?.reg_warn && s.warningNote]}>
-        <Ionicons name={bagInfo?.reg_warn ? 'alert-circle-outline' : 'information-circle-outline'} size={18} color={bagInfo?.reg_warn ? colors.danger : colors.accent} />
-        <Text style={[s.statusNoteText, bagInfo?.reg_warn && s.warningText]}>{bagInfo?.reg_warn ? t('personNotDetected') : Number(bagInfo?.pause_left) > 0 ? t('followStarting') : t('poseWaitingForPi')}</Text>
-      </View>}
-      <View style={s.stepRow}>{poses.map((item, index) => {
-        const isDone = index < captured;
-        const isCurrent = !done && index === step;
-        const photo = capturedImages[item];
-        return <View key={item} style={s.stepItem}><View style={[s.stepThumb, isCurrent && s.stepCurrent]}>{photo ? <Image source={photo} resizeMode="cover" style={s.stepPhoto} /> : isDone ? <Ionicons name="checkmark" size={17} color={colors.success} /> : <Text style={[s.stepNumber, isCurrent && s.stepNumberCurrent]}>{index + 1}</Text>}</View><Text style={[s.stepLabel, isCurrent && s.stepLabelCurrent]}>{t(`pose_${item}`)}</Text></View>;
-      })}</View>
-      <View style={s.avatarCard}>
-        <View style={[s.guideBadge, { alignSelf: isRTL ? 'flex-end' : 'flex-start' }]}><Text style={s.guideBadgeText}>{t('poseStep', { current: Math.min(captured + 1, total) })}</Text></View>
-        <FaceAvatar pose={pose} gender={user?.gender === 'female' ? 'female' : 'male'} />
-        <Text style={[s.poseTitle, align]}>{done ? t('faceSetupDone') : t(`pose_${pose}`)}</Text>
-        <Text style={[s.poseHint, align]}>{done ? t('faceSetupDoneHint') : t(`poseHint_${pose}`)}</Text>
+    {/* 2) الجزء اللي بيتغيّر حسب المرحلة: قبل البدء / أثناء التسجيل / خلص */}
+    {!streamStarted ? <View>
+      <View style={s.card}>
+        <Text style={[s.cardTitle, align]}>{t('fmHowTitle')}</Text>
+        {[t('fmHow1'), t('fmHow2'), t('fmHow3')].map((line, i) => <View key={i} style={[s.howRow, row]}>
+          <View style={s.howNum}><Text style={s.howNumText}>{i + 1}</Text></View>
+          <Text style={[s.howText, align]}>{line}</Text>
+        </View>)}
       </View>
-      {connectionError && <Text style={[s.connectionHint, align]}>{t('networkFailure')}</Text>}
-      {done && <Pressable style={s.primaryButton} onPress={beginRegistration} disabled={busy}><Text style={s.primaryButtonText}>{busy ? t('followStarting') : t('faceSetupRestart')}</Text></Pressable>}
-    </> : <>
       <Pressable style={[s.primaryButton, busy && s.buttonDisabled]} onPress={beginRegistration} disabled={busy}>
-        {busy ? <ActivityIndicator color="#fff" /> : <Ionicons name="camera" size={18} color="#fff" />}
-        <Text style={s.primaryButtonText}>{busy ? t('followStarting') : t('faceSetupStart')}</Text>
+        {busy ? <ActivityIndicator color="#fff" /> : <Ionicons name="walk" size={18} color="#fff" />}
+        <Text style={s.primaryButtonText}>{busy ? t('followStarting') : registered ? t('faceSetupRestart') : t('faceSetupStart')}</Text>
       </Pressable>
       {connectionError && <Text style={[s.connectionHint, align]}>{t('followStartError')}</Text>}
-      <View style={[s.avatarCard, { marginTop: 15 }]}>
-        <View style={[s.guideBadge, { alignSelf: isRTL ? 'flex-end' : 'flex-start' }]}><Text style={s.guideBadgeText}>{t('poseStep', { current: 1 })}</Text></View>
-        <FaceAvatar pose="front" gender={user?.gender === 'female' ? 'female' : 'male'} />
-        <Text style={[s.poseTitle, align]}>{t('pose_front')}</Text>
-        <Text style={[s.poseHint, align]}>{t('followInactive')}</Text>
+    </View> : done ? <View>
+      <View style={[s.card, s.doneCard]}>
+        <View style={s.doneIcon}><Ionicons name="checkmark" size={30} color="#fff" /></View>
+        <Text style={s.doneTitle}>{t('faceSetupDone')}</Text>
+        <Text style={s.doneHint}>{t('faceSetupDoneHint')}</Text>
+        {progressRow}
       </View>
-    </>}
+    </View> : <View>
+      <Text style={[s.sectionLabel, align]}>{t('fmProgress')}</Text>
+      {progressRow}
+      <View style={[s.card, s.nowCard, row]}>
+        <FaceAvatar compact pose={pose} gender={gender} />
+        <View style={[s.nowCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
+          <View style={s.guideBadge}><Text style={s.guideBadgeText}>{t('poseStep', { current: Math.min(captured + 1, total) })}</Text></View>
+          <Text style={[s.poseTitle, align]}>{t(`pose_${pose}`)}</Text>
+          <Text style={[s.poseHint, align]}>{t(`poseHint_${pose}`)}</Text>
+        </View>
+      </View>
+      <View style={[s.statusNote, row, bagInfo?.reg_warn && s.warningNote]}>
+        <Ionicons name={bagInfo?.reg_warn ? 'alert-circle-outline' : 'information-circle-outline'} size={18} color={bagInfo?.reg_warn ? colors.danger : colors.accent} />
+        <Text style={[s.statusNoteText, align, bagInfo?.reg_warn && s.warningText]}>{bagInfo?.reg_warn ? t('personNotDetected') : Number(bagInfo?.pause_left) > 0 ? t('followStarting') : t('poseWaitingForPi')}</Text>
+      </View>
+    </View>}
+
+    {/* 3) بث الكاميرا — نفس المكوّن ونفس المكان دايماً (ما بيعيد التحميل لما تتغيّر المرحلة) */}
+    <View style={[s.cameraHead, row]}>
+      <View style={s.liveDot} /><Text style={[s.sectionLabel, { marginBottom: 0 }]}>{t('fmCameraTitle')}</Text>
+    </View>
+    <LiveCamera height={245} style={{ marginBottom: 18 }} />
+
+    {/* 4) أخطاء وزر إعادة التسجيل تحت */}
+    {streamStarted && connectionError ? <Text style={[s.connectionHint, align]}>{t('networkFailure')}</Text> : null}
+    {streamStarted && done ? <Pressable style={s.secondaryButton} onPress={beginRegistration} disabled={busy}>
+      {busy ? <ActivityIndicator color={colors.primary} /> : <Ionicons name="refresh" size={18} color={colors.primary} />}
+      <Text style={s.secondaryButtonText}>{busy ? t('followStarting') : t('faceSetupRestart')}</Text>
+    </Pressable> : null}
   </ScrollView>;
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg }, content: { padding: 20, paddingBottom: 36 }, back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderRadius: 15, marginBottom: 16 },
-  title: { color: colors.text, fontSize: 25, fontWeight: '800', marginBottom: 6 }, subtitle: { color: colors.muted, fontSize: 14, lineHeight: 21, marginBottom: 12 },
-  modePill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: colors.softGold, borderRadius: 16, paddingVertical: 7, paddingHorizontal: 11, marginBottom: 13 }, modeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent }, modeText: { color: '#916318', fontSize: 11, fontWeight: '800' },
-  cameraFrame: { height: 245, borderRadius: 23, overflow: 'hidden', backgroundColor: '#DCE7E2', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }, cameraStream: { width: '100%', height: '100%', backgroundColor: '#17211E' }, cameraWaiting: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: 'rgba(220,231,226,0.85)' }, cameraWaitingText: { color: colors.text, fontSize: 12, fontWeight: '700' }, cameraFailure: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 20, backgroundColor: 'rgba(220,231,226,0.9)' }, cameraMessage: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 }, cameraMessageText: { color: colors.text, fontSize: 13, lineHeight: 20, fontWeight: '600', textAlign: 'center' }, cameraIcon: { width: 54, height: 54, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.softGreen }, liveBadge: { position: 'absolute', top: 11, right: 11, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(20,35,31,0.72)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 16 }, liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#6FE0A2' }, liveDotConnecting: { backgroundColor: '#FFC56B' }, liveText: { color: '#fff', fontSize: 10, fontWeight: '800' }, retryText: { color: colors.primary, fontWeight: '800', padding: 8 },
-  stepRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 17 }, stepItem: { alignItems: 'center', flex: 1 }, stepThumb: { width: 50, height: 60, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: colors.card }, stepPhoto: { width: '100%', height: '100%' }, stepCurrent: { borderColor: colors.primary, backgroundColor: colors.softGreen }, stepNumber: { fontSize: 12, fontWeight: '700', color: colors.muted }, stepNumberCurrent: { color: colors.primary }, stepLabel: { fontSize: 10, color: colors.muted, marginTop: 5 }, stepLabelCurrent: { color: colors.primary, fontWeight: '800' },
-  avatarCard: { padding: 18, backgroundColor: colors.card, borderRadius: 25, borderWidth: 1, borderColor: colors.border, alignItems: 'stretch' }, guideBadge: { backgroundColor: colors.softGold, paddingVertical: 6, paddingHorizontal: 11, borderRadius: 20 }, guideBadgeText: { color: '#916318', fontSize: 11, fontWeight: '800' }, poseTitle: { color: colors.text, fontSize: 19, fontWeight: '800', marginTop: 13 }, poseHint: { color: colors.muted, fontSize: 13, lineHeight: 20, marginTop: 5 }, statusNote: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.softGold, padding: 11, borderRadius: 13, marginTop: 14 }, statusNoteText: { flex: 1, color: colors.text, fontWeight: '600', fontSize: 12, lineHeight: 18 }, statusNoteTop: { marginTop: 0, marginBottom: 14 }, warningNote: { backgroundColor: '#FFF0EF' }, warningText: { color: colors.danger }, primaryButton: { minHeight: 48, alignSelf: 'stretch', marginTop: 15, borderRadius: 14, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, primaryButtonText: { color: '#fff', fontWeight: '800', fontSize: 14 }, buttonDisabled: { opacity: 0.7 }, connectionHint: { color: colors.danger, fontSize: 12, marginTop: 10, lineHeight: 18 },
+  screen: { flex: 1, backgroundColor: colors.bg }, content: { padding: 18, paddingBottom: 36 },
+  headRow: { alignItems: 'center', gap: 10, marginBottom: 16 },
+  subtitle: { flex: 1, color: colors.muted, fontSize: 13, lineHeight: 19 },
+  chip: { alignItems: 'center', gap: 5, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 10 }, chipText: { fontSize: 11, fontWeight: '800' },
+  card: { padding: 16, backgroundColor: colors.card, borderRadius: 22, borderWidth: 1, borderColor: colors.border, marginBottom: 14 },
+  cardTitle: { color: colors.text, fontSize: 15, fontWeight: '800', marginBottom: 10 },
+  howRow: { alignItems: 'flex-start', gap: 10, marginTop: 8 }, howNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.softGreen, alignItems: 'center', justifyContent: 'center' }, howNumText: { color: colors.primary, fontWeight: '800', fontSize: 12 }, howText: { flex: 1, color: colors.text, fontSize: 13, lineHeight: 20 },
+  sectionLabel: { color: colors.text, fontSize: 14, fontWeight: '800', marginBottom: 10 },
+  stepRow: { justifyContent: 'space-between', marginBottom: 14 }, stepItem: { alignItems: 'center', flex: 1 }, stepThumb: { width: 52, height: 62, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: colors.card }, stepPhoto: { width: '100%', height: '100%' }, stepCurrent: { borderColor: colors.primary, borderWidth: 2, backgroundColor: colors.softGreen }, stepDone: { borderColor: colors.success }, stepNumber: { fontSize: 12, fontWeight: '700', color: colors.muted }, stepNumberCurrent: { color: colors.primary }, stepLabel: { fontSize: 10, color: colors.muted, marginTop: 5 }, stepLabelCurrent: { color: colors.primary, fontWeight: '800' },
+  nowCard: { alignItems: 'center', gap: 14, borderColor: colors.primary, borderWidth: 1.5 }, nowCopy: { flex: 1 },
+  guideBadge: { backgroundColor: colors.softGold, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 20 }, guideBadgeText: { color: '#916318', fontSize: 11, fontWeight: '800' },
+  poseTitle: { color: colors.text, fontSize: 22, fontWeight: '800', marginTop: 8 }, poseHint: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 4 },
+  statusNote: { alignItems: 'center', gap: 8, backgroundColor: colors.softGold, padding: 11, borderRadius: 13, marginBottom: 16 }, statusNoteText: { flex: 1, color: colors.text, fontWeight: '600', fontSize: 12, lineHeight: 18 }, warningNote: { backgroundColor: '#FFF0EF' }, warningText: { color: colors.danger },
+  doneCard: { alignItems: 'center' }, doneIcon: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }, doneTitle: { color: colors.text, fontSize: 17, fontWeight: '800', textAlign: 'center' }, doneHint: { color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 4, marginBottom: 14 },
+  cameraHead: { alignItems: 'center', gap: 7, marginBottom: 10 }, liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.danger },
+  primaryButton: { minHeight: 50, alignSelf: 'stretch', borderRadius: 14, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 18 }, primaryButtonText: { color: '#fff', fontWeight: '800', fontSize: 15 }, buttonDisabled: { opacity: 0.7 },
+  secondaryButton: { minHeight: 48, alignSelf: 'stretch', borderRadius: 14, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, secondaryButtonText: { color: colors.primary, fontWeight: '800', fontSize: 14 },
+  connectionHint: { color: colors.danger, fontSize: 12, marginBottom: 12, lineHeight: 18 },
 });
 
 const a = StyleSheet.create({
   stage: { height: 238, marginTop: 13, borderRadius: 20, backgroundColor: '#F1F7F4', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, glow: { position: 'absolute', top: 27, width: 180, height: 180, borderRadius: 90, backgroundColor: '#DFEFE8' },
   character: { width: 128, height: 224 }, direction: { position: 'absolute', bottom: 10, right: 11, width: 34, height: 34, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
+  stageCompact: { width: 104, height: 150, borderRadius: 18, backgroundColor: '#F1F7F4', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, glowCompact: { position: 'absolute', top: 18, width: 96, height: 96, borderRadius: 48, backgroundColor: '#DFEFE8' },
+  characterCompact: { width: 74, height: 138 }, directionCompact: { bottom: 6, right: 6, width: 26, height: 26, borderRadius: 13 },
 });
