@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable, Linking } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { getStatus } from '../services/api';
+import { getStatus, getZipper, getConfig } from '../services/api';
 import { getLogs } from '../services/logStore';
 import { colors } from '../theme';
 
@@ -19,29 +19,43 @@ export default function DashboardScreen({ navigation }) {
   const { user } = useAuth();
   const { t, isRTL } = useLanguage();
   const [status, setStatus] = useState(null);
+  const [zip, setZip] = useState(null);
   const [online, setOnline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [recent, setRecent] = useState(null);
   const polling = useRef(false);
+  // بث الكاميرا: بيفتح صفحة الحقيبة /live بمتصفح الموبايل (Chrome) = نفس سرعة كروم
+  const openLive = async () => {
+    const c = await getConfig();
+    const host = String(c.ip || '').replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+    Linking.openURL(`http://${host}:5000/live`);
+  };
+  const loadZipper = useCallback(async () => { try { setZip(await getZipper()); } catch { setZip(null); } }, []);
   const load = useCallback(async () => {
+    loadZipper();
     try { setStatus(await getStatus()); setOnline(true); } catch { setOnline(false); }
     try { setRecent((await getLogs())[0] || null); } catch { setRecent(null); }
-  }, []);
+  }, [loadZipper]);
   // تحديث الحالة (والوزن) تلقائياً كل 3 ثواني وإنت على الشاشة الرئيسية
   const refreshStatus = useCallback(async () => {
     if (polling.current) return;
     polling.current = true;
+    loadZipper();
     try { setStatus(await getStatus()); setOnline(true); } catch { setOnline(false); }
     finally { polling.current = false; }
-  }, []);
+  }, [loadZipper]);
   useFocusEffect(useCallback(() => {
     load();
-    const id = setInterval(refreshStatus, 3000);
+    const id = setInterval(refreshStatus, 2000);
     return () => clearInterval(id);
   }, [load, refreshStatus]));
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
-  const locked = status?.locked;
-  const known = typeof locked === 'boolean';
+  // حالة الشنطة من حساسات الفتح (السحّابات)
+  const zs = zip?.online && Array.isArray(zip.zippers) ? zip.zippers : null;
+  const known = !!zs && zs.every((v) => typeof v === 'boolean');
+  const locked = known ? !zs.some(Boolean) : undefined;
+  const openList = known ? zs.map((v, i) => (v ? i + 1 : 0)).filter(Boolean) : [];
+  const connected = online || !!zip?.online;
   const show = (value, suffix = '') => value === null || value === undefined ? '—' : `${value}${suffix}`;
   const align = { textAlign: isRTL ? 'right' : 'left' };
   const wi = status?.weight_info;
@@ -58,18 +72,35 @@ export default function DashboardScreen({ navigation }) {
       <View style={s.avatar}><Ionicons name="person" size={20} color={colors.primary} /></View>
       <View style={[s.greeting, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}><Text style={s.eyebrow}>{t('bagControl')}</Text><Text style={s.hello}>{t('greeting', { name: user?.name || '' })}</Text></View>
     </View>
-    <Pressable style={[s.faceSetupCard, !isRTL && s.rowLtr]} onPress={() => navigation.navigate('FollowMe')}>
-      <View style={s.faceSetupIcon}><Ionicons name="walk" size={22} color={colors.primary} /></View>
-      <View style={[s.faceSetupCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}><Text style={[s.faceSetupTitle, align]}>Follow Me</Text><Text style={[s.faceSetupHint, align]}>{status?.motor?.enabled ? (isRTL ? 'التتبع شغّال الآن' : 'Following is on') : (isRTL ? 'شغّل التتبع وسجّل التعرّف عليك' : 'Start following and set up recognition')}</Text></View>
-      <Ionicons name={isRTL ? 'chevron-back' : 'chevron-forward'} size={18} color={colors.muted} />
-    </Pressable>
+    <View style={s.followCard}>
+      <View style={s.followGlow} />
+      <View style={[s.followTop, !isRTL && s.rowLtr]}>
+        <View style={s.followRing}><View style={s.followIcon}><Ionicons name="footsteps" size={22} color="#fff" /></View></View>
+        <View style={[s.followCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
+          <Text style={[s.followTitle, align]}>Follow Me</Text>
+          <Text style={[s.followHint, align]}>{isRTL ? 'الحقيبة بتلحقك تلقائياً عن طريق ملصق AprilTag على ظهرك' : 'The bag follows you automatically using the AprilTag on your back'}</Text>
+        </View>
+      </View>
+      <View style={[s.followChips, !isRTL && s.rowLtr]}>
+        <View style={s.followChip}><Ionicons name="scan-outline" size={13} color={colors.primary} /><Text style={s.followChipText}>{isRTL ? 'تتبّع بالكاميرا' : 'Camera tracking'}</Text></View>
+        <View style={s.followChip}><Ionicons name="hand-left-outline" size={13} color={colors.primary} /><Text style={s.followChipText}>{isRTL ? 'بتوقف على 60 سم' : 'Stops at 60 cm'}</Text></View>
+      </View>
+      <Pressable style={({ pressed }) => [s.camButton, !isRTL && s.rowLtr, pressed && { opacity: 0.85 }]} onPress={openLive}>
+        <Ionicons name="videocam" size={18} color="#fff" />
+        <Text style={s.camButtonText}>{isRTL ? 'شاهد الحقيبة مباشرة' : 'Watch the bag live'}</Text>
+      </Pressable>
+    </View>
     <View style={[s.statusCard, known && (locked ? s.lockedCard : s.unlockedCard)]}>
       <View style={[s.statusTop, !isRTL && s.rowLtr]}>
         <View style={[s.statusIcon, { backgroundColor: known && locked ? colors.softGreen : known ? colors.softRed : colors.softGold }]}><Ionicons name={!known ? 'help-circle' : locked ? 'lock-closed' : 'lock-open'} size={30} color={!known ? colors.accent : locked ? colors.success : colors.danger} /></View>
         <View style={[s.statusCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}><Text style={s.statusLabel}>{t('bagStatus')}</Text><Text style={s.statusText}>{!known ? t('waiting') : locked ? t('locked') : t('unlocked')}</Text></View>
-        <View style={[s.connectionPill, online ? s.onlinePill : s.offlinePill, !isRTL && s.rowLtr]}><View style={[s.dot, { backgroundColor: online ? colors.success : colors.muted }]} /><Text style={[s.connectionText, { color: online ? colors.success : colors.muted }]}>{online ? t('online') : t('offline')}</Text></View>
+        <View style={[s.connectionPill, connected ? s.onlinePill : s.offlinePill, !isRTL && s.rowLtr]}><View style={[s.dot, { backgroundColor: connected ? colors.success : colors.muted }]} /><Text style={[s.connectionText, { color: connected ? colors.success : colors.muted }]}>{connected ? t('online') : t('offline')}</Text></View>
       </View>
-      <View style={s.divider} /><Text style={[s.statusHint, align]}>{known ? (locked ? t('contentsSafe') : t('lockReminder')) : t('pullToRefresh')}</Text>
+      {known && <View style={[s.zipRow, !isRTL && s.rowLtr]}>{zs.map((v, i) => <View key={i} style={[s.zipChip, v ? s.zipOpen : s.zipClosed]}>
+        <Ionicons name={v ? 'lock-open' : 'lock-closed'} size={14} color={v ? colors.danger : colors.success} />
+        <Text style={[s.zipText, { color: v ? colors.danger : colors.success }]}>{isRTL ? `سحّاب ${i + 1}` : `Zipper ${i + 1}`}</Text>
+      </View>)}</View>}
+      <View style={s.divider} /><Text style={[s.statusHint, align]}>{known ? (locked ? t('contentsSafe') : (isRTL ? `مفتوح: سحّاب ${openList.join('، ')}` : `Open: zipper ${openList.join(', ')}`)) : (isRTL ? 'بانتظار حساسات الفتح (ESP32)' : 'Waiting for the zipper sensors (ESP32)')}</Text>
     </View>
     {over && <Pressable style={[s.overBanner, !isRTL && s.rowLtr]} onPress={() => navigation.navigate('Weight')}>
       <Ionicons name="warning" size={26} color="#fff" />
@@ -96,7 +127,20 @@ export default function DashboardScreen({ navigation }) {
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg }, content: { padding: 20, paddingBottom: 32 },
   greetingRow: { flexDirection: 'row-reverse', alignItems: 'center', marginBottom: 22 }, rowLtr: { flexDirection: 'row' },
-  faceSetupCard: { flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: colors.card, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: colors.border, marginBottom: 18 }, faceSetupIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.softGreen, alignItems: 'center', justifyContent: 'center' }, faceSetupCopy: { flex: 1, marginHorizontal: 10 }, faceSetupTitle: { color: colors.text, fontSize: 14, fontWeight: '800' }, faceSetupHint: { color: colors.muted, fontSize: 11, marginTop: 3 },
+  followCard: { backgroundColor: colors.card, borderRadius: 24, padding: 18, borderWidth: 1, borderColor: '#CFE8DF', marginBottom: 18, overflow: 'hidden' },
+  followGlow: { position: 'absolute', top: -60, left: -40, width: 170, height: 170, borderRadius: 85, backgroundColor: colors.softGreen, opacity: 0.8 },
+  followTop: { flexDirection: 'row-reverse', alignItems: 'center' },
+  followRing: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.softGreen, alignItems: 'center', justifyContent: 'center' },
+  followIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  followCopy: { flex: 1, marginHorizontal: 12 }, followTitle: { color: colors.text, fontSize: 17, fontWeight: '800', letterSpacing: 0.3 }, followHint: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 3 },
+  followChips: { flexDirection: 'row-reverse', gap: 8, marginTop: 14 },
+  followChip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.bg, borderRadius: 20, paddingVertical: 6, paddingHorizontal: 11, borderWidth: 1, borderColor: colors.border },
+  followChipText: { color: colors.primaryDark, fontSize: 11, fontWeight: '800' },
+  camButton: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.primary, borderRadius: 16, paddingVertical: 13, marginTop: 14 },
+  camButtonText: { color: '#fff', fontSize: 15, fontWeight: '800' },
+  camModal: { flex: 1, backgroundColor: colors.bg, paddingTop: 44 },
+  camTop: { flexDirection: 'row-reverse', paddingHorizontal: 18, marginBottom: 2 },
+  camClose: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   avatar: { width: 46, height: 46, borderRadius: 16, backgroundColor: colors.softGreen, alignItems: 'center', justifyContent: 'center' },
   greeting: { flex: 1, marginHorizontal: 12 }, eyebrow: { color: colors.muted, fontSize: 12, marginBottom: 2 }, hello: { color: colors.text, fontSize: 23, fontWeight: '800' },
   statusCard: { backgroundColor: colors.card, borderRadius: 24, padding: 20, marginBottom: 24, borderWidth: 1, borderColor: colors.border }, lockedCard: { borderColor: '#CFE8DF' }, unlockedCard: { borderColor: '#F2D7D7' },
@@ -109,5 +153,6 @@ const s = StyleSheet.create({
   recentCard: { flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: colors.card, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: colors.border }, recentIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: colors.softGreen, alignItems: 'center', justifyContent: 'center' }, recentCopy: { flex: 1, marginHorizontal: 10 }, recentLabel: { color: colors.muted, fontSize: 11, marginBottom: 3 }, recentText: { color: colors.text, fontSize: 13, fontWeight: '700' }, hint: { color: colors.muted, textAlign: 'center', fontSize: 12, marginTop: 18 },
   metricDanger: { borderColor: colors.danger, borderWidth: 2, backgroundColor: colors.softRed },
   metricBarBg: { alignSelf: 'stretch', height: 6, borderRadius: 4, backgroundColor: colors.bg, marginTop: 10, overflow: 'hidden' }, metricBarFill: { height: 6, borderRadius: 4 }, metricNote: { fontSize: 11, marginTop: 6 },
+  zipRow: { flexDirection: 'row-reverse', gap: 8, marginTop: 14 }, zipChip: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 12, paddingVertical: 7, borderWidth: 1 }, zipOpen: { backgroundColor: colors.softRed, borderColor: colors.danger }, zipClosed: { backgroundColor: colors.softGreen, borderColor: '#CFE8DF' }, zipText: { fontSize: 12, fontWeight: '800' },
   overBanner: { flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: colors.danger, borderRadius: 18, padding: 14, marginBottom: 16 }, overCopy: { flex: 1, marginHorizontal: 10 }, overTitle: { color: '#fff', fontSize: 16, fontWeight: '800' }, overBody: { color: '#fff', fontSize: 12, marginTop: 3 },
 });

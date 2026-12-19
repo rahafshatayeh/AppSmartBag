@@ -8,13 +8,13 @@ export async function getConfig() {
 }
 export async function saveConfig(config) { await AsyncStorage.setItem(CONFIG_KEY, JSON.stringify(config)); }
 
-async function request(path, method = 'GET') {
+async function request(path, method = 'GET', port = 5000) {
   const { ip, token } = await getConfig();
   const host = String(ip || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(`http://${host}:5000${path}`, { method, headers: { 'X-Token': token }, signal: controller.signal });
+    const response = await fetch(`http://${host}:${port}${path}`, { method, headers: { 'X-Token': token }, signal: controller.signal });
     if (response.status === 401) throw new Error('badToken');
     if (!response.ok) {
       let message = 'bagError';
@@ -55,3 +55,5 @@ export const lockBag = () => request('/lock', 'POST');
 // ---- الميزان ----
 export const getWeight = () => request('/weight');
 export const setWeightLimit = (limitKg) => request(`/weight_cfg?bag=0&limit=${encodeURIComponent(limitKg)}`);
+// ---- حساسات فتح الشنطة (ESP32 -> الرازبيري) ----
+export const getZipper = () => request('/zipper');
