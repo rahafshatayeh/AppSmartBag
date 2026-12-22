@@ -3,8 +3,7 @@
     "name": "AppSmartBag",
     "slug": "AppSmartBag",
     "version": "1.0.0",
-    "orientation": "portrait",
-    "plugins": [
+    "orientation": "portrait",    "plugins": [
       [
         "expo-build-properties",
         {
@@ -12,8 +11,7 @@
             "usesCleartextTraffic": true
           }
         }
-      ],
-      "expo-status-bar"
+      ]
     ],
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",

@@ -1,11 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { getStatus, getZipper, getConfig } from '../services/api';
+import { getStatus, getZipper } from '../services/api';
 import { getLogs } from '../services/logStore';
+import { getPackingItems } from '../services/packingStore';   // حالة التعبئة
 import { colors } from '../theme';
 
 const Metric = ({ icon, label, value, tint, isRTL, danger, note, progress }) => <View style={[s.metric, danger && s.metricDanger, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
@@ -23,19 +24,17 @@ export default function DashboardScreen({ navigation }) {
   const [online, setOnline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [recent, setRecent] = useState(null);
+  const [pack, setPack] = useState([]);            // ليستة الأغراض (عشان نعرض شو ناقص)
   const polling = useRef(false);
-  // بث الكاميرا: بيفتح صفحة الحقيبة /live بمتصفح الموبايل (Chrome) = نفس سرعة كروم
-  const openLive = async () => {
-    const c = await getConfig();
-    const host = String(c.ip || '').replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
-    Linking.openURL(`http://${host}:5000/live`);
-  };
+  // بث الكاميرا: بينقلك على تبويب Follow Me (فيه الكاميرا والتاغات والتتبّع)
+  const openLive = () => navigation.navigate('FollowMe');
   const loadZipper = useCallback(async () => { try { setZip(await getZipper()); } catch { setZip(null); } }, []);
   const load = useCallback(async () => {
     loadZipper();
     try { setStatus(await getStatus()); setOnline(true); } catch { setOnline(false); }
     try { setRecent((await getLogs())[0] || null); } catch { setRecent(null); }
-  }, [loadZipper]);
+    try { setPack(await getPackingItems(user?.email)); } catch { setPack([]); }
+  }, [loadZipper, user?.email]);
   // تحديث الحالة (والوزن) تلقائياً كل 3 ثواني وإنت على الشاشة الرئيسية
   const refreshStatus = useCallback(async () => {
     if (polling.current) return;
@@ -110,6 +109,35 @@ export default function DashboardScreen({ navigation }) {
       </View>
       <Ionicons name={isRTL ? 'chevron-back' : 'chevron-forward'} size={18} color="#fff" />
     </Pressable>}
+    {pack.length > 0 && (() => {                    // ===== حالة التعبئة =====
+      const missing = pack.filter((it) => !it.done);
+      const forgot = pack.filter((it) => it.forgot && !it.done);
+      const allIn = missing.length === 0;
+      const left = (it) => Math.max(1, (it.qty || 1) - (it.count || 0));
+      const tone = allIn ? 'ok' : forgot.length ? 'bad' : 'wait';
+      return <Pressable onPress={() => { try { navigation.navigate('Packing'); } catch {} }} style={[s.packCard, tone === 'ok' && s.packOk, tone === 'bad' && s.packBad]}>
+        <View style={[s.packTop, !isRTL && s.rowLtr]}>
+          <View style={[s.packIcon, { backgroundColor: tone === 'ok' ? colors.success : tone === 'bad' ? colors.danger : colors.primary }]}>
+            <Ionicons name={tone === 'ok' ? 'checkmark-done' : tone === 'bad' ? 'alert' : 'bag-handle'} size={22} color="#fff" />
+          </View>
+          <View style={[s.packCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
+            <Text style={[s.packLabel, align]}>{isRTL ? 'حالة التعبئة' : 'Packing status'}</Text>
+            <Text style={[s.packTitle, align, tone === 'ok' && { color: colors.success }, tone === 'bad' && { color: colors.danger }]}>
+              {allIn ? (isRTL ? 'كل أغراضك بالشنطة ✅' : 'Everything is packed ✅')
+                : forgot.length ? (isRTL ? `ناقص ${forgot.length} ${forgot.length === 1 ? 'غرض' : 'أغراض'} ⚠️` : `${forgot.length} item(s) missing ⚠️`)
+                  : (isRTL ? `${pack.length - missing.length} من ${pack.length} جاهزة` : `${pack.length - missing.length} of ${pack.length} packed`)}
+            </Text>
+          </View>
+          <Ionicons name={isRTL ? 'chevron-back' : 'chevron-forward'} size={18} color={colors.muted} />
+        </View>
+        {!allIn && <View style={[s.packChips, !isRTL && s.rowLtr]}>
+          {(forgot.length ? forgot : missing).slice(0, 8).map((it) => <View key={it.id} style={[s.packChip, it.forgot && s.packChipBad]}>
+            <Text style={[s.packChipText, it.forgot && { color: colors.danger }]}>{it.title}{(it.qty || 1) > 1 ? ` ×${left(it)}` : ''}</Text>
+          </View>)}
+          {(forgot.length ? forgot : missing).length > 8 && <Text style={s.packMore}>+{(forgot.length ? forgot : missing).length - 8}</Text>}
+        </View>}
+      </Pressable>;
+    })()}
     <Text style={[s.sectionTitle, align]}>{t('bagInfo')}</Text>
     <View style={[s.metricsRow, !isRTL && s.rowLtr]}>
       <Metric icon="battery-half" label={t('battery')} value={show(status?.battery, '%')} tint={colors.softGreen} isRTL={isRTL} />
@@ -125,6 +153,19 @@ export default function DashboardScreen({ navigation }) {
 }
 
 const s = StyleSheet.create({
+  packCard: { backgroundColor: colors.card, borderRadius: 22, padding: 15, borderWidth: 1, borderColor: colors.border, marginBottom: 18 },
+  packOk: { borderColor: '#BFE3D6', backgroundColor: colors.softGreen },
+  packBad: { borderColor: colors.danger, backgroundColor: colors.softRed },
+  packTop: { flexDirection: 'row-reverse', alignItems: 'center' },
+  packIcon: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  packCopy: { flex: 1, marginHorizontal: 12 },
+  packLabel: { color: colors.muted, fontSize: 12, fontWeight: '700' },
+  packTitle: { color: colors.text, fontSize: 16, fontWeight: '900', marginTop: 2 },
+  packChips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+  packChip: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 6, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border },
+  packChipBad: { borderColor: colors.danger },
+  packChipText: { color: colors.text, fontSize: 12, fontWeight: '800' },
+  packMore: { color: colors.muted, fontSize: 12, fontWeight: '800', alignSelf: 'center' },
   screen: { flex: 1, backgroundColor: colors.bg }, content: { padding: 20, paddingBottom: 32 },
   greetingRow: { flexDirection: 'row-reverse', alignItems: 'center', marginBottom: 22 }, rowLtr: { flexDirection: 'row' },
   followCard: { backgroundColor: colors.card, borderRadius: 24, padding: 18, borderWidth: 1, borderColor: '#CFE8DF', marginBottom: 18, overflow: 'hidden' },

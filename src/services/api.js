@@ -57,3 +57,8 @@ export const getWeight = () => request('/weight');
 export const setWeightLimit = (limitKg) => request(`/weight_cfg?bag=0&limit=${encodeURIComponent(limitKg)}`);
 // ---- حساسات فتح الشنطة (ESP32 -> الرازبيري) ----
 export const getZipper = () => request('/zipper');
+
+// ===== التعبئة الذكية بالكاميرا =====
+export const packStart = (items) => request(`/pack_start?items=${encodeURIComponent(JSON.stringify(items))}`);
+export const packStatus = () => request('/pack_status');
+export const packStop = () => request('/pack_stop');
